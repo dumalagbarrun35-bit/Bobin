@@ -1,0 +1,68 @@
+name: Build Minecraft 1.21.1 Forge Mod
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify src.zip exists
+        run: |
+          if [ ! -f "src.zip" ]; then
+            echo "::error::src.zip not found in repository root!"
+            exit 1
+          fi
+          ls -lh src.zip
+
+      - name: Extract src.zip cleanly
+        run: |
+          rm -rf build_workspace
+          mkdir -p build_workspace
+          unzip -o -q src.zip -d build_workspace
+
+          # Automatically detect whether build.gradle is at the zip root or inside a subfolder
+          GRADLE_DIR="$(find build_workspace -maxdepth 3 -name 'build.gradle' -printf '%h\n' | head -n 1)"
+          if [ -z "$GRADLE_DIR" ]; then
+            echo "::error::Could not find build.gradle inside src.zip!"
+            find build_workspace -maxdepth 3
+            exit 1
+          fi
+
+          echo "Detected project directory: $GRADLE_DIR"
+          echo "PROJECT_DIR=$GRADLE_DIR" >> "$GITHUB_ENV"
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Gradle 8.8
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Build mod JAR
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          gradle build --no-daemon --stacktrace
+          echo "=== Built JARs ==="
+          ls -lh build/libs/
+
+      - name: Upload compiled JAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stormfront-disasters-1.21.1-forge-jar
+          path: |
+            ${{ env.PROJECT_DIR }}/build/libs/*.jar
+            !${{ env.PROJECT_DIR }}/build/libs/*-sources.jar
+          if-no-files-found: error
